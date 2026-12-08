@@ -83,7 +83,8 @@ def build(platform: str) -> dict:
     workdir = "/content" if platform == "colab" else "/kaggle/working"
     accel = (
         "Runtime > Change runtime type > L4 GPU (Google AI Plus / paid "
-        "Colab; the default Qwen3.8-27B Q4 model does not fit a T4)"
+        "Colab; if Colab hands out a T4 instead, the server falls back "
+        "to Qwen3.5-9B Q8 with a 64k context automatically)"
         if platform == "colab"
         else "Settings > Accelerator > GPU T4 x2 (and Internet: On)"
     )

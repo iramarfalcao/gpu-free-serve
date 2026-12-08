@@ -52,7 +52,7 @@ cd gpu-free-serve && pip install -e .
 
 **2. Start the model in the notebook.** Open one of the notebooks and run the cells top to bottom:
 
-- Colab: `notebooks/colab_serve.ipynb`. Runtime > Change runtime type > **L4 GPU** (AI Plus / paid Colab). The default `qwen3.8-27b-q4-l4` model is an ~18 GiB Q4_K_M download and does not fit a free T4; pick a 7B catalog model if you only have a T4.
+- Colab: `notebooks/colab_serve.ipynb`. Runtime > Change runtime type > **L4 GPU** (AI Plus / paid Colab). The default `qwen3.8-27b-q4-l4` model is an ~18 GiB Q4_K_M download and does not fit a free T4; if Colab hands out a T4 instead, the server automatically falls back to `qwen3.5-9b-q8-t4` (Qwen3.5-9B Q8_0, 64k context).
 - Kaggle: `notebooks/kaggle_serve.ipynb`. Settings > Accelerator > GPU T4 x2, and Internet: On.
 
 The last cell blocks while the server is alive and prints the model, the endpoint, the API key and the gist URL. The first run downloads the weights (~18 GiB for the Qwen3.8-27B Q4 default, plus a warm-up that loads it into VRAM before the endpoint is published); vLLM models take about 10 to 15 minutes the first time (install plus weights).
@@ -202,7 +202,8 @@ Real models:
 | Qwen2.5 7B / Llama 3.1 8B AWQ | ~5.5 GiB | yes, with room for long context | yes | yes |
 | Qwen2.5 7B fp16 | ~15 GiB | no | yes | yes |
 | Qwen2.5 14B AWQ | ~9.5 GiB | tight, short KV cache | yes | yes, comfortable |
-| Qwen3.8-27B Q4_K_M GGUF (default) | ~18 GiB | no | yes, 64k context (q8_0 KV) | yes, split across both T4s |
+| Qwen3.8-27B Q4_K_M GGUF (default) | ~18 GiB | no, falls back to Qwen3.5-9B Q8 | yes, 64k context (q8_0 KV) | yes, split across both T4s |
+| Qwen3.5-9B Q8_0 GGUF (T4 fallback) | ~10 GiB | yes, 64k context (q8_0 KV) | yes | yes |
 | Qwen2.5 32B AWQ | ~19.5 GiB | no | tight, context around 4-8k | tight, context around 4-8k |
 | Llama 3.1 70B AWQ | ~39 GiB | no | no | no |
 

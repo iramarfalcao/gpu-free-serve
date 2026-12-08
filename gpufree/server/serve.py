@@ -69,6 +69,35 @@ def _print_catalog(catalog_path: str | None) -> None:
     print("\nEdit models.yaml to add your own.")
 
 
+def _apply_fallback(spec, catalog_path: str | None, gpus: list[dict]):
+    """Swap to the catalog fallback when the session GPU is too small.
+
+    Colab sometimes hands out a T4 when an L4 was requested; serving the
+    fallback beats dying out-of-memory. Total VRAM counts, so a model
+    Ollama can split across two Kaggle T4s is kept there.
+    """
+    min_vram = spec.args.get("min-vram-gib")
+    fallback_name = spec.args.get("fallback-model")
+    if not min_vram or not fallback_name or not gpus:
+        return spec
+    total_gib = sum(gpu["memory_mib"] for gpu in gpus) / 1024
+    if total_gib >= float(min_vram):
+        return spec
+    try:
+        fallback = resolve(str(fallback_name), catalog_path)
+    except CatalogError as exc:
+        print(f"[gpufree] fallback unavailable ({exc}); keeping {spec.name}.",
+              file=sys.stderr, flush=True)
+        return spec
+    print(
+        f"[gpufree] {total_gib:.1f} GiB VRAM is below the {min_vram} GiB "
+        f"{spec.name} needs; falling back to {fallback.name} "
+        f"({fallback.engine} / {fallback.id}).",
+        flush=True,
+    )
+    return fallback
+
+
 def _banner(url: str | None, api_key: str, spec, gist_url: str) -> None:
     print("\n" + "=" * 72)
     print("  MODEL IS UP")
@@ -126,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
 
+    spec = _apply_fallback(spec, args.catalog, gpus)
     engine = engines.build(spec, args.engine_port)
     tunnel = tunnels.build(args.tunnel, args.port)
     httpd = None

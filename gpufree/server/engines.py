@@ -124,6 +124,8 @@ class VLLMEngine(Engine):
 
     def _flags(self) -> list[str]:
         args = dict(self.spec.args)
+        for key in ("min-vram-gib", "fallback-model", "warm-up"):
+            args.pop(key, None)
 
         gpus = gpu_info()
         # Turing (T4, cc 7.5) has no bfloat16: without this vLLM fails at startup.
@@ -224,8 +226,8 @@ class OllamaEngine(Engine):
         env = os.environ.copy()
         env["OLLAMA_HOST"] = f"127.0.0.1:{self.port}"
         for key, value in self.spec.args.items():
-            if key == "warm-up":
-                continue  # handled in start(), not an Ollama setting
+            if key in ("warm-up", "min-vram-gib", "fallback-model"):
+                continue  # handled by serve.py / start(), not Ollama settings
             env_name = self._ARG_ENV.get(key)
             if env_name is None:
                 print(f"[gpufree] ignoring unknown ollama arg: {key}", flush=True)

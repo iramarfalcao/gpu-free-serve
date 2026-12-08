@@ -8,7 +8,9 @@
 #
 # `args` are passed straight to the engine (for vLLM: api_server flags;
 # for Ollama: context-length, kv-cache-type, num-parallel,
-# max-loaded-models, keep-alive and warm-up).
+# max-loaded-models, keep-alive and warm-up). Any entry may also set
+# min-vram-gib + fallback-model: below that total VRAM, the fallback
+# catalog entry is served instead.
 
 default: qwen3.8-27b-q4-l4
 
@@ -24,6 +26,24 @@ models:
     engine: ollama
     id: qwen3.8:27b
     description: "Qwen3.8-27B Q4_K_M GGUF (~18 GiB). Colab L4 24GB (AI Plus), 64k context."
+    args:
+      context-length: 65536
+      kv-cache-type: q8_0
+      num-parallel: 1
+      max-loaded-models: 1
+      keep-alive: -1
+      warm-up: true
+      min-vram-gib: 20
+      fallback-model: qwen3.5-9b-q8-t4
+
+  # Automatic fallback when Colab hands out a T4 instead of the L4:
+  # Qwen3.5-9B at Q8_0 (~10 GiB, near-lossless) with a 64k window.
+  # Its hybrid attention keeps the KV cache small, so weights + 64k
+  # context stay well inside a 16GB T4. Clients call it `qwen3.5:9b-q8_0`.
+  qwen3.5-9b-q8-t4:
+    engine: ollama
+    id: qwen3.5:9b-q8_0
+    description: "Qwen3.5-9B Q8_0 GGUF (~10 GiB). Best fit for a 16GB T4, 64k context."
     args:
       context-length: 65536
       kv-cache-type: q8_0
