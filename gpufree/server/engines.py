@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -194,10 +195,78 @@ class OllamaEngine(Engine):
         subprocess.run(sudo + ["apt-get", "-qq", "update"], check=False)
         _run(sudo + ["apt-get", "-qq", "install", "-y", "zstd"])
 
+    # Catalog `args` that map onto Ollama server environment variables.
+    _ARG_ENV = {
+        "context-length": "OLLAMA_CONTEXT_LENGTH",
+        "num-ctx": "OLLAMA_CONTEXT_LENGTH",
+        "kv-cache-type": "OLLAMA_KV_CACHE_TYPE",
+        "num-parallel": "OLLAMA_NUM_PARALLEL",
+        "max-loaded-models": "OLLAMA_MAX_LOADED_MODELS",
+        "keep-alive": "OLLAMA_KEEP_ALIVE",
+        "flash-attention": "OLLAMA_FLASH_ATTENTION",
+    }
+
+    @staticmethod
+    def _format_arg(value) -> str:
+        if isinstance(value, bool):
+            return "1" if value else "0"
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value)
+
+    @staticmethod
+    def _truthy(value) -> bool:
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        return bool(value)
+
     def _env(self) -> dict:
         env = os.environ.copy()
         env["OLLAMA_HOST"] = f"127.0.0.1:{self.port}"
+        for key, value in self.spec.args.items():
+            if key == "warm-up":
+                continue  # handled in start(), not an Ollama setting
+            env_name = self._ARG_ENV.get(key)
+            if env_name is None:
+                print(f"[gpufree] ignoring unknown ollama arg: {key}", flush=True)
+                continue
+            env[env_name] = self._format_arg(value)
+        # A quantized KV cache needs flash attention in Ollama.
+        if env.get("OLLAMA_KV_CACHE_TYPE") in ("q8_0", "q4_0"):
+            env.setdefault("OLLAMA_FLASH_ATTENTION", "1")
         return env
+
+    def _warm_up(self) -> None:
+        """Load the weights into VRAM now, so the first external request
+        does not pay the load (or discover an OOM) instead of the notebook."""
+        print(
+            f"[gpufree] Warming up {self.spec.id} (loading weights into VRAM)...",
+            flush=True,
+        )
+        payload = json.dumps(
+            {
+                "model": self.spec.id,
+                "prompt": "hi",
+                "stream": False,
+                "options": {"num_predict": 1},
+                "keep_alive": -1,
+            }
+        ).encode()
+        request = urllib.request.Request(
+            f"{self.base_url}/api/generate",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=900) as resp:
+                resp.read()
+        except (urllib.error.URLError, OSError) as exc:
+            raise EngineError(
+                f"warm-up of {self.spec.id} failed ({exc}). Usually GPU "
+                "out-of-memory: lower `context-length` in models.yaml or "
+                "pick a smaller model."
+            ) from None
+        print("[gpufree] Model loaded and resident in VRAM.", flush=True)
 
     def start(self) -> subprocess.Popen:
         env = self._env()
@@ -211,6 +280,8 @@ class OllamaEngine(Engine):
             flush=True,
         )
         _run(["ollama", "pull", self.spec.id], env=env)
+        if self._truthy(self.spec.args.get("warm-up")):
+            self._warm_up()
         return self.process
 
     def _wait_daemon(self, env: dict, timeout: float = 120) -> None:

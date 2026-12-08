@@ -36,7 +36,7 @@ KAGGLE_NOTEBOOK_HINT = (
 def defaults() -> dict:
     return {
         "provider": "colab",
-        "model": "qwen2.5-7b-awq",
+        "model": "qwen3.8-27b-q4-l4",
         "session_started_at": None,
         "proxy_host": "127.0.0.1",
         "proxy_port": 8787,

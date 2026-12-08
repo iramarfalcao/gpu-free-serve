@@ -82,10 +82,13 @@ for name in ("GITHUB_TOKEN", "HF_TOKEN", "NGROK_AUTHTOKEN", "GPUFREE_API_KEY"):
 def build(platform: str) -> dict:
     workdir = "/content" if platform == "colab" else "/kaggle/working"
     accel = (
-        "Runtime > Change runtime type > T4 GPU"
+        "Runtime > Change runtime type > L4 GPU (Google AI Plus / paid "
+        "Colab; the default Qwen3.8-27B Q4 model does not fit a T4)"
         if platform == "colab"
         else "Settings > Accelerator > GPU T4 x2 (and Internet: On)"
     )
+    default_model = "qwen3.8-27b-q4-l4" if platform == "colab" else "qwen2.5-7b-awq"
+    gpu_label = "L4 GPU" if platform == "colab" else "free GPU"
     title = "Colab" if platform == "colab" else "Kaggle"
 
     cells = [
@@ -93,7 +96,7 @@ def build(platform: str) -> dict:
             f"""
 # gpu-free-serve — {title}
 
-Boots an LLM on this notebook's free GPU and exposes an OpenAI-compatible
+Boots an LLM on this notebook's {gpu_label} and exposes an OpenAI-compatible
 endpoint you can call from your own machine.
 
 **Before running:** {accel}
@@ -126,18 +129,18 @@ The catalog below comes from `models.yaml` in the repo. Edit that file (and push
 to add your own models — or set `MODEL` to a raw id:
 
 * `Qwen/Qwen2.5-7B-Instruct-AWQ` → served by vLLM
-* `ollama:llama3.1:8b` → served by Ollama
+* `ollama:qwen3.8:27b` → served by Ollama (Q4_K_M, needs the L4)
 """
         ),
         code("!python -m gpufree.server.serve --list"),
         code(
             f"""
-MODEL = "qwen2.5-7b-awq"   # a catalog name, `org/model`, or `ollama:tag`
+MODEL = "{default_model}"   # a catalog name, `org/model`, or `ollama:tag`
 TUNNEL = "cloudflare"      # "cloudflare" (no account) or "ngrok" (needs authtoken)
 PUBLISH = "gist"           # "gist" publishes the endpoint; "none" just prints it
 
-# This cell blocks while the server is alive. First run installs vLLM and
-# downloads the weights (10-15 min).
+# This cell blocks while the server is alive. First run installs the engine
+# and downloads the weights (~18 GiB for the Qwen3.8-27B Q4 default).
 !python -m gpufree.server.serve --model {{MODEL}} --tunnel {{TUNNEL}} --publish {{PUBLISH}}
 """
         ),
@@ -171,7 +174,7 @@ Edit > Clear all outputs first.
         "cells": cells,
         "metadata": {
             "accelerator": "GPU",
-            "colab": {"provenance": [], "gpuType": "T4"},
+            "colab": {"provenance": [], "gpuType": "L4" if platform == "colab" else "T4"},
             "kernelspec": {"display_name": "Python 3", "name": "python3"},
             "language_info": {"name": "python"},
         },

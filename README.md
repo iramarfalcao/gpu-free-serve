@@ -5,7 +5,7 @@
 ![Engines: vLLM, Ollama](https://img.shields.io/badge/engines-vLLM%20%7C%20Ollama-informational)
 ![Runs on: Colab, Kaggle](https://img.shields.io/badge/runs%20on-Colab%20%7C%20Kaggle-orange)
 
-Serve open LLMs on the free GPUs of Google Colab and Kaggle and call them from your own machine through an OpenAI-compatible API.
+Serve open LLMs on Google Colab and Kaggle GPUs and call them from your own machine through an OpenAI-compatible API. The default target is **Qwen3.8-27B in Q4 (Q4_K_M GGUF, via Ollama) on a Colab L4** (Google AI Plus / paid Colab); smaller catalog models still run on the free T4s.
 
 ## What it is
 
@@ -13,13 +13,13 @@ A Colab/Kaggle notebook starts a model with vLLM or Ollama, puts an API-key gate
 
 ## What it does
 
-It lets you run 7B-class (and, on Kaggle, up to ~32B 4-bit) models for chat, code assistance and embeddings without owning a GPU or paying for an inference API. It is aimed at personal, interactive use: trying models, plugging a coding model into an editor, prototyping against an OpenAI-style endpoint.
+It lets you run the default Qwen3.8-27B Q4 on a Colab L4, 7B-class models on a free T4 (and, on Kaggle, up to ~32B 4-bit), for chat, code assistance and embeddings without owning a GPU or paying for an inference API. It is aimed at personal, interactive use: trying models, plugging a coding model into an editor, prototyping against an OpenAI-style endpoint.
 
 ```bash
 gpufree chat "explain attention in two sentences"
 # or, from any OpenAI client:
 curl http://127.0.0.1:8787/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"model":"qwen2.5-7b-awq","messages":[{"role":"user","content":"hi"}]}'
+  -d '{"model":"qwen3.8:27b","messages":[{"role":"user","content":"hi"}]}'
 ```
 
 ## Features
@@ -52,10 +52,10 @@ cd gpu-free-serve && pip install -e .
 
 **2. Start the model in the notebook.** Open one of the notebooks and run the cells top to bottom:
 
-- Colab: `notebooks/colab_serve.ipynb`. Runtime > Change runtime type > T4 GPU.
+- Colab: `notebooks/colab_serve.ipynb`. Runtime > Change runtime type > **L4 GPU** (AI Plus / paid Colab). The default `qwen3.8-27b-q4-l4` model is an ~18 GiB Q4_K_M download and does not fit a free T4; pick a 7B catalog model if you only have a T4.
 - Kaggle: `notebooks/kaggle_serve.ipynb`. Settings > Accelerator > GPU T4 x2, and Internet: On.
 
-The last cell blocks while the server is alive and prints the model, the endpoint, the API key and the gist URL. The first run takes about 10 to 15 minutes with vLLM (install plus weights download); Ollama models are up in about a minute.
+The last cell blocks while the server is alive and prints the model, the endpoint, the API key and the gist URL. The first run downloads the weights (~18 GiB for the Qwen3.8-27B Q4 default, plus a warm-up that loads it into VRAM before the endpoint is published); vLLM models take about 10 to 15 minutes the first time (install plus weights).
 
 **3. Connect from your machine**
 
@@ -121,16 +121,20 @@ The engine itself is never exposed. Only the authenticated gateway is.
 Each entry becomes a `--model <name>` you can run:
 
 ```yaml
-default: qwen2.5-7b-awq        # used when --model is omitted
+default: qwen3.8-27b-q4-l4     # used when --model is omitted
 
 models:
-  qwen2.5-7b-awq:              # the name you type
-    engine: vllm               # vllm | ollama
-    id: Qwen/Qwen2.5-7B-Instruct-AWQ   # HF repo (vllm) or Ollama tag (ollama)
-    description: "Good all-rounder. Fits a single 16GB T4."
+  qwen3.8-27b-q4-l4:           # the name you type
+    engine: ollama             # vllm | ollama
+    id: qwen3.8:27b            # HF repo (vllm) or Ollama tag (ollama)
+    description: "Qwen3.8-27B Q4_K_M GGUF (~18 GiB). Colab L4 24GB (AI Plus), 64k context."
     args:                      # passed straight to the engine
-      max-model-len: 8192
-      gpu-memory-utilization: 0.90
+      context-length: 65536
+      kv-cache-type: q8_0
+      num-parallel: 1
+      max-loaded-models: 1
+      keep-alive: -1
+      warm-up: true
 ```
 
 | Field | Required | Meaning |
@@ -138,13 +142,13 @@ models:
 | `engine` | no (default `vllm`) | `vllm` for Hugging Face models, `ollama` for GGUF |
 | `id` | yes | `org/model` on the Hub, or an Ollama tag like `llama3.1:8b` |
 | `description` | no | Shown by `--list` |
-| `args` | no | vLLM flags without the `--` (`max-model-len`, `tensor-parallel-size`, `dtype`, `quantization`, and so on). Booleans become bare flags. |
+| `args` | no | For vLLM: flags without the `--` (`max-model-len`, `tensor-parallel-size`, `dtype`, `quantization`, and so on; booleans become bare flags). For Ollama: `context-length`, `kv-cache-type`, `num-parallel`, `max-loaded-models`, `keep-alive`, `flash-attention`, and `warm-up` (load the weights into VRAM before publishing the endpoint). |
 
 You can also skip the catalog:
 
 ```bash
 python -m gpufree.server.serve --model Qwen/Qwen2.5-7B-Instruct-AWQ   # vLLM
-python -m gpufree.server.serve --model ollama:llama3.1:8b             # Ollama
+python -m gpufree.server.serve --model ollama:qwen3.8:27b             # Ollama
 ```
 
 Which engine:
@@ -156,18 +160,18 @@ Which engine:
 | Models | anything on the Hub (prefer AWQ/GPTQ on a T4) | GGUF from the Ollama library |
 | Best for | serving a model for hours | quick tests, tiny GPUs, embeddings |
 
-A 7 to 8B model in 4-bit AWQ is the usual choice on a free T4.
+A 7 to 8B model in 4-bit AWQ is the usual choice on a free T4. The default Qwen3.8-27B Q4_K_M GGUF (~18 GiB) needs a 24GB-class card: a Colab L4. Note the name clients send in API calls: vLLM serves the catalog name, Ollama serves its tag, so the default model is called as `qwen3.8:27b` (the CLI and the UI snippets resolve this for you).
 
 ### Capacity: what fits where
 
 What the free tiers give you:
 
-| | Colab (free) | Kaggle |
-|---|---|---|
-| GPU | 1x T4, 16 GB VRAM (~15.0 GiB usable) | 2x T4 (16 GB each, not pooled) or 1x P100 16 GB |
-| System RAM | ~12.7 GB | ~30 GB |
-| Disk | ~100 GB under `/content` | ~70 GB, with `/kaggle/working` capped near 20 GB |
-| vCPU | 2 | 4 |
+| | Colab (free) | Colab (AI Plus) | Kaggle |
+|---|---|---|---|
+| GPU | 1x T4, 16 GB VRAM (~15.0 GiB usable) | 1x L4, 24 GB VRAM (~22.5 GiB usable) | 2x T4 (16 GB each, not pooled) or 1x P100 16 GB |
+| System RAM | ~12.7 GB | varies by runtime | ~30 GB |
+| Disk | ~100 GB under `/content` | ~100 GB under `/content` | ~70 GB, with `/kaggle/working` capped near 20 GB |
+| vCPU | 2 | varies by runtime | 4 |
 
 VRAM decides whether a model runs, not system RAM:
 
@@ -177,6 +181,7 @@ weights ≤ VRAM × gpu-memory-utilization − KV cache − ~1 GiB (activations,
 
 | Setup | Total VRAM | Budget at `gpu-memory-utilization: 0.90` | Practical weight ceiling |
 |---|---|---|---|
+| Colab AI Plus (1x L4) | ~22.5 GiB | ~20 GiB | ~18 GiB (Qwen3.8-27B Q4_K_M, 64k context with q8_0 KV cache) |
 | Colab free (1x T4) | 15.0 GiB | ~13.5 GiB | ~10-11 GiB (leaving ~2 GiB of KV cache) |
 | Kaggle, 1 GPU (T4 or P100) | 15.0 GiB | ~13.5 GiB | ~10-11 GiB |
 | Kaggle, 2x T4 with `tensor-parallel-size: 2` | 30.0 GiB | ~27 GiB | ~21-22 GiB |
@@ -191,14 +196,15 @@ Roughly how much VRAM one billion parameters costs:
 
 Real models:
 
-| Model | Weights | 1x T4 | Kaggle 2x T4 |
-|---|---|---|---|
-| Phi-3.5-mini 3.8B fp16 | 7.6 GiB | yes | yes |
-| Qwen2.5 7B / Llama 3.1 8B AWQ | ~5.5 GiB | yes, with room for long context | yes |
-| Qwen2.5 7B fp16 | ~15 GiB | no | yes |
-| Qwen2.5 14B AWQ | ~9.5 GiB | tight, short KV cache | yes, comfortable |
-| Qwen2.5 32B AWQ | ~19.5 GiB | no | tight, context around 4-8k |
-| Llama 3.1 70B AWQ | ~39 GiB | no | no |
+| Model | Weights | 1x T4 | Colab L4 | Kaggle 2x T4 |
+|---|---|---|---|---|
+| Phi-3.5-mini 3.8B fp16 | 7.6 GiB | yes | yes | yes |
+| Qwen2.5 7B / Llama 3.1 8B AWQ | ~5.5 GiB | yes, with room for long context | yes | yes |
+| Qwen2.5 7B fp16 | ~15 GiB | no | yes | yes |
+| Qwen2.5 14B AWQ | ~9.5 GiB | tight, short KV cache | yes | yes, comfortable |
+| Qwen3.8-27B Q4_K_M GGUF (default) | ~18 GiB | no | yes, 64k context (q8_0 KV) | yes, split across both T4s |
+| Qwen2.5 32B AWQ | ~19.5 GiB | no | tight, context around 4-8k | tight, context around 4-8k |
+| Llama 3.1 70B AWQ | ~39 GiB | no | no | no |
 
 Two things that cause trouble in practice:
 
@@ -306,7 +312,7 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:8787/v1", api_key="not-needed")
 print(client.chat.completions.create(
-    model="qwen2.5-7b-awq",
+    model="qwen3.8:27b",
     messages=[{"role": "user", "content": "hello"}],
 ).choices[0].message.content)
 ```
@@ -323,7 +329,7 @@ LangChain:
 from langchain_openai import ChatOpenAI
 
 llm = ChatOpenAI(base_url="http://127.0.0.1:8787/v1", api_key="not-needed",
-                 model="qwen2.5-7b-awq")
+                 model="qwen3.8:27b")
 ```
 
 Continue (VS Code / JetBrains), `~/.continue/config.json`:
@@ -364,7 +370,7 @@ With `--publish gist` you never need to know the URL: your machine reads it from
 | Symptom | Fix |
 |---|---|
 | `no GPU visible` | Colab: Runtime > Change runtime type. Kaggle: Settings > Accelerator, and Internet: On. |
-| Engine dies right after start | Out of GPU memory. Lower `max-model-len` / `gpu-memory-utilization`, or use a 4-bit (AWQ) model. |
+| Engine dies right after start | Out of GPU memory. For the default Qwen3.8-27B Q4, check the runtime really is an L4 (not a T4) and lower `context-length` in `models.yaml`; for vLLM, lower `max-model-len` / `gpu-memory-utilization`. |
 | `Cannot use bfloat16` / dtype error | Handled automatically on T4 (`dtype: half`). If you overrode `dtype`, set it back to `half`. |
 | `401 invalid API key` | The notebook restarted with a new random key. Run `gpufree connect --gist` again, or set `GPUFREE_API_KEY` in secrets. |
 | `could not reach ...` | The notebook stopped or the tunnel dropped. Re-run the serve cell. |

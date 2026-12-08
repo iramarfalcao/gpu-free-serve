@@ -6,11 +6,32 @@
 #   engine: vllm   -> Hugging Face model served by vLLM (best throughput)
 #   engine: ollama -> GGUF model served by Ollama (boots in ~1 min, smaller GPUs)
 #
-# `args` are passed straight to the engine (for vLLM: api_server flags).
+# `args` are passed straight to the engine (for vLLM: api_server flags;
+# for Ollama: context-length, kv-cache-type, num-parallel,
+# max-loaded-models, keep-alive and warm-up).
 
-default: qwen2.5-7b-awq
+default: qwen3.8-27b-q4-l4
 
 models:
+  # Default target: Colab L4 (24GB, Google AI Plus). The Ollama tag is the
+  # Q4_K_M GGUF build (~18 GiB with the vision projector), so it does not
+  # fit a free T4. Clients call it by its Ollama id, `qwen3.8:27b`.
+  # context-length must be explicit: an L4 reports under 24 GiB, so Ollama
+  # would otherwise default to a 4k window. q8_0 KV cache keeps the 64k
+  # window inside the card; if warm-up runs out of memory, drop
+  # context-length back to 32768.
+  qwen3.8-27b-q4-l4:
+    engine: ollama
+    id: qwen3.8:27b
+    description: "Qwen3.8-27B Q4_K_M GGUF (~18 GiB). Colab L4 24GB (AI Plus), 64k context."
+    args:
+      context-length: 65536
+      kv-cache-type: q8_0
+      num-parallel: 1
+      max-loaded-models: 1
+      keep-alive: -1
+      warm-up: true
+
   qwen2.5-7b-awq:
     engine: vllm
     id: Qwen/Qwen2.5-7B-Instruct-AWQ

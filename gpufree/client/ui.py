@@ -79,11 +79,27 @@ def _connection_status() -> dict[str, Any]:
     return out
 
 
+def _served_model_name(catalog_name: str) -> str:
+    """Name clients must send in API calls for a catalog entry.
+
+    vLLM serves the catalog name itself; Ollama only knows its tag
+    (e.g. catalog `qwen3.8-27b-q4-l4` is called as `qwen3.8:27b`).
+    """
+    try:
+        models, _ = config.load_catalog()
+    except config.CatalogError:
+        return catalog_name
+    spec = models.get(catalog_name)
+    if spec is not None and spec.engine == "ollama":
+        return spec.id
+    return catalog_name
+
+
 def _client_snippets(prefs_data: dict) -> dict[str, Any]:
     host = prefs_data.get("proxy_host") or "127.0.0.1"
     port = int(prefs_data.get("proxy_port") or 8787)
     local = f"http://{host}:{port}/v1"
-    model = prefs_data.get("model") or "qwen2.5-7b-awq"
+    model = _served_model_name(prefs_data.get("model") or "qwen3.8-27b-q4-l4")
     tunnel = None
     try:
         tunnel = state.load().get("url")
@@ -432,7 +448,7 @@ _HTML = r"""<!DOCTYPE html>
     <div class="row" id="providers">
       <button type="button" class="provider colab" data-provider="colab">
         <span class="name">Google Colab</span>
-        <span class="hint">Login Google · T4 · ~90 min idle</span>
+        <span class="hint">Login Google · L4 · ~90 min idle</span>
       </button>
       <button type="button" class="provider kaggle" data-provider="kaggle">
         <span class="name">Kaggle</span>
@@ -537,7 +553,7 @@ function renderProviders() {
   } else {
     steps.innerHTML = `
       <li>Faça login com Google no Colab.</li>
-      <li>Runtime → Change runtime type → <strong>T4 GPU</strong>.</li>
+      <li>Runtime → Change runtime type → <strong>L4 GPU</strong> (AI Plus; o Qwen3.8-27B Q4 não cabe na T4).</li>
       <li>Secrets: GITHUB_TOKEN (gist), opcional HF_TOKEN / NGROK.</li>
       <li>Na célula serve, defina <code>MODEL = "${state.prefs.model}"</code> e rode tudo.</li>
       <li>Volte aqui e use <strong>Conectar via Gist</strong>.</li>`;
